@@ -162,6 +162,14 @@ nav .in{scrollbar-width:none}nav .in::-webkit-scrollbar{display:none}
     <p class="note" data-t="nTime">Ылғалдылық түнде және таң алдында көтеріледі — гипотеза бойынша кернеу де бірге өсуі керек.</p>
   </section>
 
+  <section id="expected" class="card">
+    <div class="card-hd"><h2 data-t="cExp">Ионистордың күтілетін зарядталуы</h2>
+      <b id="expV" style="color:var(--good);font-size:28px;font-variant-numeric:tabular-nums"></b></div>
+    <div class="chartbox"><canvas id="chExp" aria-label="Күтілетін зарядталу"></canvas></div>
+    <p class="note" data-t="nExp"></p>
+  </section>
+
+
   <section id="all" class="card">
     <h2 data-t="cAll">Барлық датчиктер</h2>
     <p class="note" data-t="nAll">Әр шама — жеке графикте. Уақыт аралығы жоғарыдағы батырмалармен таңдалады.</p>
@@ -223,6 +231,7 @@ const TXT = {
     tCap:'Ионистор', hCap:'Ионистор, В', cAll:'Барлық датчиктер', nAll:'Әр шама — жеке графикте. Уақыт аралығы жоғарыдағы батырмалармен таңдалады.',
     cTime:'Кернеу мен ылғалдылық уақыт бойынша', rNow:'Қазір', r1:'1 сағ', r24:'24 сағ', r7:'7 тәулік', rAll:'Барлығы',
     nTime:'Ылғалдылық түнде және таң алдында көтеріледі — гипотеза бойынша кернеу де бірге өсуі керек.',
+    cExp:'Ионистордың күтілетін зарядталуы', nExp:'Есеп бойынша: 5 қатар × 4 ұяшық, ионистор 1 Ф, 24 сағат. Төмендеу — жарықдиод қосылған сәт.', xExp:'сағ', yExp:'Есептік кернеу, В',
     nLive:'Тікелей эфир: график 2 секунд сайын жылжиды. Деректер 30–50 секунд кешігіп келеді.',
     cHyp:'Гипотезаны тексеру: U(ln φ)', nHyp:'Нүктелер түзу сызыққа жақын жатса (R² → 1), кернеу ылғалдылықтың логарифміне сызықты тәуелді.',
     cR:'Ішкі кедергі мен ылғалдылық', nR:'Болжам: ылғал артқан сайын гель жақсы өткізеді, ішкі кедергі күрт төмендейді.',
@@ -242,6 +251,7 @@ const TXT = {
     tCap:'Ионистор', hCap:'Ионистор, В', cAll:'Все датчики', nAll:'Каждая величина — на своём графике. Интервал выбирается кнопками выше.',
     cTime:'Напряжение и влажность во времени', rNow:'Сейчас', r1:'1 ч', r24:'24 ч', r7:'7 суток', rAll:'Всё',
     nTime:'Влажность растёт ночью и перед рассветом — по гипотезе напряжение должно расти вместе с ней.',
+    cExp:'Ожидаемая зарядка ионистора', nExp:'По расчёту: 5 рядов × 4 ячейки, ионистор 1 Ф, 24 часа. Спады — моменты, когда включён светодиод.', xExp:'ч', yExp:'Расчётное напряжение, В',
     nLive:'Прямой эфир: график движется каждые 2 секунды. Данные приходят с задержкой 30–50 секунд.',
     cHyp:'Проверка гипотезы: U(ln φ)', nHyp:'Если точки ложатся на прямую (R² → 1), напряжение линейно зависит от логарифма влажности.',
     cR:'Внутреннее сопротивление и влажность', nR:'Ожидание: с ростом влажности гель лучше проводит, сопротивление резко падает.',
@@ -493,6 +503,29 @@ document.getElementById('csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = DEMO ? 'station_demo.csv' : 'station_data.csv'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+
+// ---------------- ожидаемая зарядка (расчёт, не измерение): 3,4 В − 0,3 В на диоде, 26,8 кОм, 1 Ф; спады — светодиод
+const EXP = (() => {
+  const a = []; let u = 0; const dips = [6, 10.5, 15, 19.5];
+  for (let i = 0; i <= 480; i++){ const h = i/20;
+    a.push({x:h, y:u});
+    u += (3.1 - u) * (180/26800);
+    if (dips.some(d => h >= d && h < d + 0.2)) u -= 0.055;
+  }
+  return a;
+})();
+let expI = 0;
+function tickExp(){
+  if (document.hidden) return;
+  expI = expI > EXP.length + 40 ? 0 : expI + 2;
+  const d = EXP.slice(0, Math.min(expI, EXP.length)), o = baseOpts();
+  o.plugins.legend.display = false; o.plugins.tooltip.enabled = false;
+  o.scales = { x: axis(o, { type:'linear', min:0, max:24, ticks:{color:o._tick, stepSize:4, callback:v => `${v} ${T('xExp')}`} }),
+               y: axis(o, { min:0, max:3.5, title:{display:true, text:T('yExp'), color:css('--good')} }) };
+  makeOrUpdate('chExp', { type:'line', options:o, data:{ datasets:[{ data:d, borderColor:css('--good'), backgroundColor:css('--good')+'22', fill:true, pointRadius:0, borderWidth:3 }] } });
+  document.getElementById('expV').textContent = d.length ? fmt(d[d.length-1].y,2)+' В' : '';
+}
+setInterval(tickExp, 100);
 
 load();
 setInterval(() => { if (isLive() && !document.hidden){ tickPlay(); renderTiles(); renderCharts(true); } }, 2000);
