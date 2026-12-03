@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Көрінбейтін қуат · станция</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+/* =====================================================================
+   НАСТРОЙКА: впиши сюда номер своего канала ThingSpeak.
+   Пока CHANNEL_ID пустой, сайт показывает демо-данные.
+   READ_KEY нужен только если канал закрытый (Private). Ключ записи сюда НЕ пиши.
+   ===================================================================== */
+</style>
+<script>
+const CONFIG = {
+  CHANNEL_ID: '',        // например '2789123'
+  READ_KEY:   '',        // пусто для публичного канала
+  REFRESH_SEC: 60,       // как часто обновлять страницу с данными
+  ONLINE_HOURS: 2,       // если данных нет дольше — статус «байланыс жоқ»
+  R_LOAD: 33000          // для подписи; сопротивление считает сама станция
+};
+</script>
+<style>
+/* Макет: шапка со статусом → 4 плитки текущих значений → графики → проверка гипотезы → таблица */
+:root{
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface2:#F4F7FB; --line:#DCE4EE;
+  --fg:#14263A; --muted:#536373; --accent:#004AAD; --accent2:#C2560F;
+  --good:#157A4B; --warn:#B7791F; --bad:#BC3A33;
+  --font:'Inter', 'Segoe UI', Arial, sans-serif; --mono:'JetBrains Mono', ui-monospace, Menlo, monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 var(--font);
+  padding-block:0 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{margin:4px 0 0;font-size:clamp(26px,4vw,38px);line-height:1.1;font-weight:800;text-wrap:balance}
+.sub{margin:6px 0 0;color:var(--muted);max-width:62ch}
+.hdr-right{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px;
+  background:var(--surface);border:1px solid var(--line)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.pill.on .dot{background:var(--good);box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 25%,transparent)}
+.pill.off .dot{background:var(--bad)}
+.pill.demo{background:color-mix(in srgb,var(--warn) 16%,var(--surface));border-color:var(--warn)}
+.pill.demo .dot{background:var(--warn)}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+.btn:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.banner{padding:12px 16px;border-radius:12px;border:1px dashed var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--surface));color:var(--fg);font-size:14px}
+.banner b{font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+@media (max-width:1000px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:620px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.chartbox.xs{height:210px}
+.tile.cap .val{color:var(--good)} .tile.t .val{color:var(--bad)}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tile .lbl{font-size:13px;color:var(--muted);font-weight:600}
+.tile .val{font-family:var(--mono);font-size:clamp(28px,3.6vw,40px);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile .unit{font-size:.5em;color:var(--muted);margin-left:4px;font-weight:500}
+.tile .delta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tile.u .val{color:var(--accent2)} .tile.phi .val{color:var(--accent)}
+.grid2{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}
+@media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{margin:0;font-size:17px;font-weight:700}
+.card .note{margin:0;color:var(--muted);font-size:13px}
+.mini{margin:4px 0 6px;font-size:14px;font-weight:600;color:var(--muted)}
+.card-hd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 11px;font-size:13px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.chartbox{position:relative;height:300px}
+.chartbox.sm{height:260px}
+.fit{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted)}
+.fit b{color:var(--fg);font-family:var(--mono);font-weight:700}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+td{font-family:var(--mono)}
+footer{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+
+.wrap{gap:36px}
+nav{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);margin-inline:-16px;padding:10px 16px;margin-bottom:28px}
+nav .in{max-width:1180px;margin:0 auto;display:flex;gap:6px 20px;align-items:center;overflow-x:auto}
+nav b{color:var(--accent);white-space:nowrap;margin-right:auto}
+nav a{color:var(--fg);text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap;padding:8px 2px}
+nav a:hover{color:var(--accent);text-decoration:underline}
+h1{font-size:clamp(30px,5vw,48px);color:var(--accent)}
+.sub{font-size:18px}
+.btn{padding:10px 16px;font-size:15px;min-height:44px}
+.seg button{padding:10px 16px;font-size:15px;min-height:44px}
+.pill{padding:10px 16px;font-size:15px}
+.card{border:0;border-top:3px solid var(--accent);border-radius:0;padding:18px 0 0;gap:14px}
+.card h2{font-size:24px;color:var(--accent)}
+.card .note{font-size:15px;max-width:70ch}
+.mini{font-size:17px;color:var(--fg)}
+.tiles{gap:0;border-block:1px solid var(--line);background:var(--surface2);border-radius:16px;overflow:hidden;border:0}
+.tile{background:none;border:0;border-radius:0;padding:20px}
+.tile .lbl{font-size:15px;color:var(--fg)}
+.tile .delta{font-size:14px}
+.tile .val{font-family:var(--font);white-space:nowrap}
+.grid3{gap:28px 32px}.chartbox.xs{height:230px}.grid2{gap:36px}
+td,th{font-size:15px}th{text-transform:none;letter-spacing:0}td{font-family:var(--font)}
+.about{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:20px 32px;margin:0;padding:0;list-style:none}
+.about b{display:block;font-size:17px}
+footer{border-top:1px solid var(--line);padding-top:16px}
+nav .in{scrollbar-width:none}nav .in::-webkit-scrollbar{display:none}
+@media (max-width:620px){nav .in{gap:6px 14px}nav a{font-size:14px}.btn,.pill{padding:10px 12px;font-size:14px}.hdr-right{gap:8px}nav b{display:none}.tile{padding:14px}.chartbox{height:250px}.hdr-right{width:100%}}
+</style>
+</head>
+<body>
+<nav><div class="in"><b data-t="brand"></b><a href="#now" data-t="navNow"></a><a href="#time" data-t="navTime"></a><a href="#all" data-t="navAll"></a><a href="#hyp" data-t="navHyp"></a><a href="#tab" data-t="navTab"></a></div></nav>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 data-t="title">Көрінбейтін қуат — станция деректері</h1>
+      <p class="sub" data-t="sub">Далалық станция сағат сайын ұяшық кернеуін, ішкі кедергісін, ауа ылғалдылығы мен температурасын жібереді.</p>
+    </div>
+    <div class="hdr-right">
+      <span id="status" class="pill"><span class="dot"></span><span id="statusTxt">…</span></span>
+      <button id="refresh" class="btn" data-t="refresh">Жаңарту</button>
+      <button id="lang" class="btn">РУС</button>
+    </div>
+  </header>
+
+  <div id="demoBanner" class="banner" hidden></div>
+
+  <section id="now" class="tiles" aria-label="Соңғы өлшеу">
+    <div class="tile u"><span class="lbl" data-t="tU">Кернеу U</span><span class="val"><span id="vU">—</span><span class="unit">В</span></span><span class="delta" id="dU"></span></div>
+    <div class="tile"><span class="lbl" data-t="tR">Ішкі кедергі R</span><span class="val"><span id="vR">—</span><span class="unit">кОм</span></span><span class="delta" id="dR"></span></div>
+    <div class="tile phi"><span class="lbl" data-t="tPhi">Ылғалдылық φ</span><span class="val"><span id="vPhi">—</span><span class="unit">%</span></span><span class="delta" id="dPhi"></span></div>
+    <div class="tile t"><span class="lbl" data-t="tT">Температура T</span><span class="val"><span id="vT">—</span><span class="unit">°C</span></span><span class="delta" id="dT"></span></div>
+    <div class="tile cap"><span class="lbl" data-t="tCap">Ионистор</span><span class="val"><span id="vCap">—</span><span class="unit">В</span></span><span class="delta" id="dCap"></span></div>
+  </section>
+
+  <section id="time" class="card">
+    <div class="card-hd">
+      <h2 data-t="cTime">Кернеу мен ылғалдылық уақыт бойынша</h2>
+      <div class="seg" id="range" role="group">
+        <button data-h="24" aria-pressed="true" data-t="r24">24 сағ</button>
+        <button data-h="168" aria-pressed="false" data-t="r7">7 тәулік</button>
+        <button data-h="0" aria-pressed="false" data-t="rAll">Барлығы</button>
+      </div>
+    </div>
+    <div class="chartbox"><canvas id="chTime" aria-label="U және φ графигі"></canvas></div>
+    <p class="note" data-t="nTime">Ылғалдылық түнде және таң алдында көтеріледі — гипотеза бойынша кернеу де бірге өсуі керек.</p>
+  </section>
+
+  <section id="all" class="card">
+    <h2 data-t="cAll">Барлық датчиктер</h2>
+    <p class="note" data-t="nAll">Әр шама — жеке графикте. Уақыт аралығы жоғарыдағы батырмалармен таңдалады.</p>
+    <div class="grid3">
+      <div><h3 class="mini" data-t="tPhi">Ылғалдылық φ</h3><div class="chartbox xs"><canvas id="chPhi"></canvas></div></div>
+      <div><h3 class="mini" data-t="tT">Температура T</h3><div class="chartbox xs"><canvas id="chT"></canvas></div></div>
+      <div><h3 class="mini" data-t="tU">Кернеу U</h3><div class="chartbox xs"><canvas id="chU"></canvas></div></div>
+      <div><h3 class="mini" data-t="tR">Ішкі кедергі R</h3><div class="chartbox xs"><canvas id="chR2"></canvas></div></div>
+      <div><h3 class="mini" data-t="tCap">Ионистор</h3><div class="chartbox xs"><canvas id="chCap"></canvas></div></div>
+    </div>
+  </section>
+
+  <section id="hyp" class="grid2">
+    <div class="card">
+      <h2 data-t="cHyp">Гипотезаны тексеру: U(ln φ)</h2>
+      <div class="chartbox sm"><canvas id="chHyp" aria-label="U мен ln φ тәуелділігі"></canvas></div>
+      <div class="fit" id="fit"></div>
+      <p class="note" data-t="nHyp">Нүктелер түзу сызыққа жақын жатса (R² → 1), кернеу ылғалдылықтың логарифміне сызықты тәуелді.</p>
+    </div>
+    <div class="card">
+      <h2 data-t="cR">Ішкі кедергі мен ылғалдылық</h2>
+      <div class="chartbox sm"><canvas id="chR" aria-label="R мен φ тәуелділігі"></canvas></div>
+      <p class="note" data-t="nR">Болжам: ылғал артқан сайын гель жақсы өткізеді, ішкі кедергі күрт төмендейді.</p>
+    </div>
+  </section>
+
+  <section id="tab" class="card">
+    <div class="card-hd">
+      <h2 data-t="cTab">Соңғы өлшеулер</h2>
+      <button id="csv" class="btn" data-t="csv">CSV жүктеу</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th data-t="hTime">Уақыт</th><th>U, В</th><th>R, кОм</th><th>φ, %</th><th>T, °C</th><th data-t="hCap">Ионистор, В</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="cAbout"></h2>
+    <ul class="about"><li><b data-t="a1"></b><span data-t="a1t"></span></li><li><b data-t="a2"></b><span data-t="a2t"></span></li><li><b data-t="a3"></b><span data-t="a3t"></span></li><li><b data-t="a4"></b><span data-t="a4t"></span></li></ul>
+  </section>
+
+  <footer>
+    <span id="foot1"></span>
+    <span data-t="foot2">Ауданбеков Алижан · 10 сынып · Астана, 2026</span>
+  </footer>
+</div>
+
+<script>
+'use strict';
+const TXT = {
+  kk:{ brand:'Көрінбейтін қуат', navNow:'Қазір', navTime:'График', navAll:'Датчиктер', navHyp:'Гипотеза', navTab:'Кесте',
+    cAbout:'Сайт не істейді', a1:'Өзі жаңарады', a1t:'Ашық тұрған бет деректерді минут сайын сұрайды.', a2:'Бәрі графикте', a2t:'Кернеу, кедергі, ылғалдылық, температура және ионистор.', a3:'Гипотезаны тексереді', a3t:'Кернеудің ылғалдылыққа тәуелділігін өзі есептейді.', a4:'Деректі береді', a4t:'Барлық өлшеуді CSV файл ретінде жүктеуге болады.',
+    eyebrow:'ЖШС «SKILLSET SCHOOLS» · Ылғалдық генераторы', title:'Станция деректері',
+    sub:'Ылғалдан алынған кернеу және ауа көрсеткіштері бір бетте.',
+    refresh:'Жаңарту', tU:'Кернеу U', tR:'Ішкі кедергі R', tPhi:'Ылғалдылық φ', tT:'Температура T',
+    tCap:'Ионистор', hCap:'Ионистор, В', cAll:'Барлық датчиктер', nAll:'Әр шама — жеке графикте. Уақыт аралығы жоғарыдағы батырмалармен таңдалады.',
+    cTime:'Кернеу мен ылғалдылық уақыт бойынша', r24:'24 сағ', r7:'7 тәулік', rAll:'Барлығы',
+    nTime:'Ылғалдылық түнде және таң алдында көтеріледі — гипотеза бойынша кернеу де бірге өсуі керек.',
+    cHyp:'Гипотезаны тексеру: U(ln φ)', nHyp:'Нүктелер түзу сызыққа жақын жатса (R² → 1), кернеу ылғалдылықтың логарифміне сызықты тәуелді.',
+    cR:'Ішкі кедергі мен ылғалдылық', nR:'Болжам: ылғал артқан сайын гель жақсы өткізеді, ішкі кедергі күрт төмендейді.',
+    cTab:'Соңғы өлшеулер', csv:'CSV жүктеу', hTime:'Уақыт', foot2:'Ауданбеков Алижан · 10 сынып · Астана, 2026',
+    online:'Станция байланыста', offline:'Байланыс жоқ', demo:'ДЕМО-деректер', loading:'Жүктелуде…', err:'Деректер жүктелмеді',
+    demoBanner:'<b>Бұл демо-деректер.</b> Графиктегі сандар ойдан алынған. Станция қосылғанда нақты өлшеулер шығады.',
+    errBanner:'ThingSpeak-тен деректер келмеді. Канал нөмірін, интернетті және каналдың Public екенін тексеріңіз.',
+    ago:'бұрын', min:'мин', h:'сағ', d:'тәулік', last:'Соңғы өлшеу', points:'нүкте', since:'24 сағатта',
+    lU:'Кернеу U, В', lPhi:'Ылғалдылық φ, %', lR:'R, кОм', lFit:'сызықтық жуықтау', noData:'Деректер әзірге жоқ',
+    fitTxt:(a,b,r2,n)=>`U = <b>${a}</b> + <b>${b}</b>·ln φ · R² = <b>${r2}</b> · ${n} нүкте`,
+    foot1:(src)=>`Дереккөз: ${src}` },
+  ru:{ brand:'Невидимая энергия', navNow:'Сейчас', navTime:'График', navAll:'Датчики', navHyp:'Гипотеза', navTab:'Таблица',
+    cAbout:'Что делает сайт', a1:'Обновляется сам', a1t:'Открытая страница запрашивает данные каждую минуту.', a2:'Всё на графиках', a2t:'Напряжение, сопротивление, влажность, температура и ионистор.', a3:'Проверяет гипотезу', a3t:'Сам считает, как напряжение зависит от влажности.', a4:'Отдаёт данные', a4t:'Все измерения можно скачать в файле CSV.',
+    eyebrow:'ТОО «SKILLSET SCHOOLS» · Генератор на влажности', title:'Данные станции',
+    sub:'Напряжение от влаги и показатели воздуха на одной странице.',
+    refresh:'Обновить', tU:'Напряжение U', tR:'Внутр. сопротивление R', tPhi:'Влажность φ', tT:'Температура T',
+    tCap:'Ионистор', hCap:'Ионистор, В', cAll:'Все датчики', nAll:'Каждая величина — на своём графике. Интервал выбирается кнопками выше.',
+    cTime:'Напряжение и влажность во времени', r24:'24 ч', r7:'7 суток', rAll:'Всё',
+    nTime:'Влажность растёт ночью и перед рассветом — по гипотезе напряжение должно расти вместе с ней.',
+    cHyp:'Проверка гипотезы: U(ln φ)', nHyp:'Если точки ложатся на прямую (R² → 1), напряжение линейно зависит от логарифма влажности.',
+    cR:'Внутреннее сопротивление и влажность', nR:'Ожидание: с ростом влажности гель лучше проводит, сопротивление резко падает.',
+    cTab:'Последние измерения', csv:'Скачать CSV', hTime:'Время', foot2:'Ауданбеков Алижан · 10 класс · Астана, 2026',
+    online:'Станция на связи', offline:'Нет связи', demo:'ДЕМО-данные', loading:'Загрузка…', err:'Данные не загрузились',
+    demoBanner:'<b>Это демо-данные.</b> Числа на графиках придуманы. Когда подключится станция, здесь будут настоящие измерения.',
+    errBanner:'Данные из ThingSpeak не пришли. Проверьте номер канала, интернет и что канал Public.',
+    ago:'назад', min:'мин', h:'ч', d:'сут', last:'Последний замер', points:'точек', since:'за 24 ч',
+    lU:'Напряжение U, В', lPhi:'Влажность φ, %', lR:'R, кОм', lFit:'линейная аппроксимация', noData:'Данных пока нет',
+    fitTxt:(a,b,r2,n)=>`U = <b>${a}</b> + <b>${b}</b>·ln φ · R² = <b>${r2}</b> · ${n} точек`,
+    foot1:(src)=>`Источник: ${src}` }
+};
+let LANG = 'kk';
+try{ LANG = localStorage.getItem('st_lang') || 'kk'; }catch(e){}
+const T = k => TXT[LANG][k];
+
+const qs = new URLSearchParams(location.search);
+const CH = qs.get('channel') || CONFIG.CHANNEL_ID;
+const KEY = qs.get('key') || CONFIG.READ_KEY;
+const DEMO = !CH;
+
+let rows = [];         // {t:Date, U, R, phi, T}
+let rangeH = 24;
+let state = 'loading';
+const charts = {};
+
+// ---------------- данные
+function demoRows(){
+  // 7 суток, раз в час; влажность с суточным ходом, U ~ a + b ln φ + шум
+  const out = []; const now = Date.now(); let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 168; i >= 0; i--){
+    const t = new Date(now - i * 3600e3);
+    const hr = t.getHours() + t.getMinutes()/60;
+    const phi = Math.max(25, Math.min(95, 62 + 22*Math.cos(2*Math.PI*(hr-5)/24) + (rnd()-0.5)*6));
+    const U = 0.48 + 0.105*Math.log(phi) + (rnd()-0.5)*0.02;
+    const R = 34000 * Math.pow(60/phi, 2.2) * (1 + (rnd()-0.5)*0.06);
+    const Tc = 8 - 6*Math.cos(2*Math.PI*(hr-4)/24) + (rnd()-0.5)*1;
+    const cap = Math.min(5.0, 0.4 + (168 - i) * 0.025 + (rnd()-0.5)*0.03);
+    out.push({t, U, R, phi, T:Tc, cap});
+  }
+  return out;
+}
+async function load(){
+  if (DEMO){ rows = demoRows(); state = 'demo'; render(); return; }
+  state = 'loading'; renderStatus();
+  try{
+    const url = `https://api.thingspeak.com/channels/${encodeURIComponent(CH)}/feeds.json?results=8000${KEY ? '&api_key='+encodeURIComponent(KEY) : ''}`;
+    const r = await fetch(url, {cache:'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    rows = (j.feeds || []).map(f => ({ t:new Date(f.created_at), U:num(f.field1), R:num(f.field2), phi:num(f.field3), T:num(f.field4), cap:num(f.field5) }))
+      .filter(x => !isNaN(x.t));
+    const last = rows[rows.length-1];
+    state = last && (Date.now() - last.t) < CONFIG.ONLINE_HOURS*3600e3 ? 'online' : 'offline';
+  }catch(e){ state = 'error'; }
+  render();
+}
+const num = v => (v === null || v === undefined || v === '' ? null : +v);
+
+// ---------------- форматирование
+const fmt = (v, d) => v === null || v === undefined || isNaN(v) ? '—' : v.toFixed(d).replace('.', LANG==='kk'||LANG==='ru' ? ',' : '.');
+function fmtTime(d, withDate){
+  const p = n => String(n).padStart(2,'0');
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return withDate ? `${p(d.getDate())}.${p(d.getMonth()+1)} ${hm}` : hm;
+}
+function ago(d){
+  const m = Math.round((Date.now() - d)/60000);
+  if (m < 60) return `${m} ${T('min')} ${T('ago')}`;
+  if (m < 48*60) return `${Math.round(m/60)} ${T('h')} ${T('ago')}`;
+  return `${Math.round(m/1440)} ${T('d')} ${T('ago')}`;
+}
+function css(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+// ---------------- отрисовка
+function renderStatus(){
+  const el = document.getElementById('status'), tx = document.getElementById('statusTxt');
+  el.className = 'pill ' + ({online:'on', offline:'off', error:'off', demo:'demo', loading:''}[state]);
+  tx.textContent = {online:T('online'), offline:T('offline'), error:T('err'), demo:T('demo'), loading:T('loading')}[state];
+  const b = document.getElementById('demoBanner');
+  if (state === 'demo'){ b.innerHTML = T('demoBanner'); b.hidden = false; }
+  else if (state === 'error'){ b.textContent = T('errBanner'); b.hidden = false; }
+  else b.hidden = true;
+}
+function renderTexts(){
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-t]').forEach(el => { const v = T(el.dataset.t); if (typeof v === 'string') el.textContent = v; });
+  document.getElementById('lang').textContent = LANG === 'kk' ? 'РУС' : 'ҚАЗ';
+}
+function renderTiles(){
+  // каждая плитка берёт своё последнее непустое значение (датчики могут подключаться по одному)
+  const set = (id, v) => document.getElementById(id).textContent = v;
+  const lastRow = rows[rows.length-1];
+  const tile = (k, vId, dId, d, div=1) => {
+    const valid = rows.filter(r => r[k] !== null && r[k] !== undefined && !isNaN(r[k]));
+    const last = valid[valid.length-1];
+    if (!last){ set(vId, '—'); set(dId, ''); return; }
+    set(vId, fmt(last[k]/div, d));
+    const day = valid.filter(r => last.t - r.t <= 24*3600e3).map(r => r[k]);
+    set(dId, day.length > 1 ? `${T('since')}: ${fmt(Math.min(...day)/div,d)} … ${fmt(Math.max(...day)/div,d)}` : `${T('last')}: ${ago(last.t)}`);
+  };
+  tile('U','vU','dU',3); tile('R','vR','dR',1,1000); tile('phi','vPhi','dPhi',1); tile('T','vT','dT',1); tile('cap','vCap','dCap',2);
+  if (lastRow) set('dU', `${T('last')}: ${ago(lastRow.t)}`);
+}
+function inRange(){
+  if (!rows.length || !rangeH) return rows;
+  const end = rows[rows.length-1].t;
+  return rows.filter(r => end - r.t <= rangeH*3600e3);
+}
+function baseOpts(){
+  const grid = css('--line'), tick = css('--muted');
+  return { responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'nearest', intersect:false},
+    plugins:{ legend:{labels:{color:css('--fg'), boxWidth:12, font:{family:'Inter',size:13}}}, tooltip:{} },
+    scales:{} , _grid:grid, _tick:tick };
+}
+function axis(o, extra){ return Object.assign({ grid:{color:o._grid}, ticks:{color:o._tick, font:{family:'Inter',size:13}}, title:{display:false} }, extra); }
+function makeOrUpdate(id, cfg){
+  if (charts[id]) charts[id].destroy();
+  if (typeof Chart === 'undefined') return;
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+function renderCharts(){
+  const data = inRange();
+  const cU = css('--accent2'), cP = css('--accent');
+  const withDate = rangeH === 0 || rangeH > 24;
+  // 1) время
+  {
+    const o = baseOpts();
+    o.scales = {
+      x: axis(o, { type:'linear', ticks:{ color:o._tick, maxTicksLimit:8, callback:v => fmtTime(new Date(v), withDate) } }),
+      yU: axis(o, { position:'left', title:{display:true, text:T('lU'), color:cU} }),
+      yP: axis(o, { position:'right', grid:{drawOnChartArea:false}, title:{display:true, text:T('lPhi'), color:cP}, suggestedMin:20, suggestedMax:100 })
+    };
+    if (data.length){ o.scales.x.min = +data[0].t; o.scales.x.max = +data[data.length-1].t; }
+    o.plugins.tooltip.callbacks = { title: it => fmtTime(new Date(it[0].parsed.x), true) };
+    makeOrUpdate('chTime', { type:'line', options:o, data:{ datasets:[
+      { label:T('lU'), yAxisID:'yU', data:data.filter(r=>r.U!==null).map(r=>({x:+r.t, y:r.U})), borderColor:cU, backgroundColor:cU+'22', fill:true, pointRadius:0, borderWidth:2, tension:.25 },
+      { label:T('lPhi'), yAxisID:'yP', data:data.filter(r=>r.phi!==null).map(r=>({x:+r.t, y:r.phi})), borderColor:cP, pointRadius:0, borderWidth:2, borderDash:[6,4], tension:.25 }
+    ]}});
+  }
+  // 1б) отдельные графики всех датчиков
+  {
+    const one = (id, k, color, div=1, extra={}) => {
+      const o = baseOpts(); o.plugins.legend.display = false;
+      o.plugins.tooltip.callbacks = { title: it => fmtTime(new Date(it[0].parsed.x), true) };
+      o.scales = {
+        x: axis(o, { type:'linear', ticks:{ color:o._tick, maxTicksLimit:6, callback:v => fmtTime(new Date(v), withDate) } }),
+        y: axis(o, extra)
+      };
+      const pts = data.filter(r => r[k] !== null && r[k] !== undefined && !isNaN(r[k])).map(r => ({x:+r.t, y:r[k]/div}));
+      if (pts.length){ o.scales.x.min = pts[0].x; o.scales.x.max = pts[pts.length-1].x; }
+      makeOrUpdate(id, { type:'line', options:o, data:{ datasets:[{ data:pts, borderColor:color, backgroundColor:color+'22', fill:true,
+        pointRadius: pts.length < 40 ? 2 : 0, borderWidth:2, tension:.25 }] } });
+    };
+    one('chPhi', 'phi', cP, 1, { suggestedMin:0, suggestedMax:100 });
+    one('chT', 'T', css('--bad'));
+    one('chU', 'U', cU);
+    one('chR2', 'R', css('--muted'), 1000);
+    one('chCap', 'cap', css('--good'), 1, { suggestedMin:0, suggestedMax:5.5 });
+  }
+  // 2) гипотеза U(ln φ)
+  {
+    const pts = rows.filter(r => r.U!==null && r.phi>0).map(r => ({x:Math.log(r.phi), y:r.U}));
+    const fit = linfit(pts);
+    const o = baseOpts();
+    o.plugins.legend.display = false;
+    o.scales = { x: axis(o, { title:{display:true, text:'ln φ', color:o._tick} }), y: axis(o, { title:{display:true, text:'U, В', color:o._tick} }) };
+    const ds = [{ type:'scatter', label:'U', data:pts, backgroundColor:cU+'99', pointRadius:3 }];
+    if (fit){ const xs = pts.map(p=>p.x); const x0 = Math.min(...xs), x1 = Math.max(...xs);
+      ds.push({ type:'line', label:T('lFit'), data:[{x:x0,y:fit.a+fit.b*x0},{x:x1,y:fit.a+fit.b*x1}], borderColor:css('--fg'), borderWidth:2, pointRadius:0 }); }
+    makeOrUpdate('chHyp', { type:'scatter', options:o, data:{ datasets:ds } });
+    document.getElementById('fit').innerHTML = fit ? T('fitTxt')(fmt(fit.a,3), fmt(fit.b,3), fmt(fit.r2,3), pts.length) : T('noData');
+  }
+  // 3) R(φ)
+  {
+    const pts = rows.filter(r => r.R!==null && r.phi!==null).map(r => ({x:r.phi, y:r.R/1000}));
+    const o = baseOpts(); o.plugins.legend.display = false;
+    o.scales = { x: axis(o, { title:{display:true, text:'φ, %', color:o._tick} }), y: axis(o, { type:'logarithmic', title:{display:true, text:T('lR'), color:o._tick} }) };
+    makeOrUpdate('chR', { type:'scatter', options:o, data:{ datasets:[{ data:pts, backgroundColor:cP+'99', pointRadius:3 }] } });
+  }
+}
+function linfit(p){
+  const n = p.length; if (n < 3) return null;
+  let sx=0, sy=0, sxx=0, sxy=0, syy=0;
+  p.forEach(({x,y}) => { sx+=x; sy+=y; sxx+=x*x; sxy+=x*y; syy+=y*y; });
+  const den = n*sxx - sx*sx; if (!den) return null;
+  const b = (n*sxy - sx*sy)/den, a = (sy - b*sx)/n;
+  const my = sy/n; let ssr=0, sst=0; p.forEach(({x,y}) => { ssr += (y-(a+b*x))**2; sst += (y-my)**2; });
+  return { a, b, r2: sst ? 1 - ssr/sst : 0 };
+}
+function renderTable(){
+  const tb = document.getElementById('tbody');
+  const last = rows.slice(-12).reverse();
+  tb.innerHTML = last.length ? last.map(r => `<tr><td>${fmtTime(r.t,true)}</td><td>${fmt(r.U,3)}</td><td>${r.R===null?'—':fmt(r.R/1000,1)}</td><td>${fmt(r.phi,1)}</td><td>${fmt(r.T,1)}</td><td>${fmt(r.cap,2)}</td></tr>`).join('')
+    : `<tr><td colspan="6">${T('noData')}</td></tr>`;
+}
+function render(){
+  renderTexts(); renderStatus(); renderTiles(); renderCharts(); renderTable();
+  document.getElementById('foot1').textContent = T('foot1')(DEMO ? T('demo') : `ThingSpeak · ${CH}`);
+}
+
+// ---------------- управление
+document.getElementById('range').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  rangeH = +b.dataset.h;
+  document.querySelectorAll('#range button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderCharts();
+});
+document.getElementById('refresh').onclick = load;
+document.getElementById('lang').onclick = () => { LANG = LANG === 'kk' ? 'ru' : 'kk'; try{ localStorage.setItem('st_lang', LANG); }catch(e){} render(); };
+document.getElementById('csv').onclick = () => {
+  const lines = ['time;U_V;R_Ohm;phi_pct;T_C;Ucap_V'].concat(rows.map(r => [r.t.toISOString(), r.U, r.R, r.phi, r.T, r.cap].map(v => v===null||v===undefined?'':v).join(';')));
+  const blob = new Blob([lines.join('\n')], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = DEMO ? 'station_demo.csv' : 'station_data.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+load();
+if (!DEMO) setInterval(load, CONFIG.REFRESH_SEC*1000);
+</script>
+</body>
+</html>
