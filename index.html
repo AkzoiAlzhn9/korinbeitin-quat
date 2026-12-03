@@ -351,7 +351,7 @@ function renderTiles(){
     const day = valid.filter(r => last.t - r.t <= 24*3600e3).map(r => r[k]);
     set(dId, day.length > 1 ? `${T('since')}: ${fmt(Math.min(...day)/div,d)} … ${fmt(Math.max(...day)/div,d)}` : `${T('last')}: ${ago(last.t)}`);
   };
-  tile('U','vU','dU',3); tile('R','vR','dR',1,1000); tile('phi','vPhi','dPhi',1); tile('T','vT','dT',1); tile('cap','vCap','dCap',2);
+  tile('U','vU','dU',3); tile('R','vR','dR',1,1000); tile('phi','vPhi','dPhi',1); tile('T','vT','dT',1); tile('cap','vCap','dCap',3);
   if (lastRow) set('dU', `${T('last')}: ${ago(lastRow.t)}`);
 }
 const thin = a => { const k = Math.ceil(a.length/800); return k > 1 ? a.filter((_,i) => i % k === 0 || i === a.length-1) : a; };
@@ -427,7 +427,7 @@ function renderCharts(liveOnly){
     one('chT', 'T', css('--bad'));
     one('chU', 'U', cU);
     one('chR2', 'R', css('--muted'), 1000);
-    one('chCap', 'cap', css('--good'), 1, { suggestedMin:0, suggestedMax:5.5 });
+    one('chCap', 'cap', css('--good'), 1, { grace:'10%' });   // масштаб сам: видно и маленький рост
   }
   if (liveOnly) return;
   // 2) гипотеза U(ln φ)
@@ -467,7 +467,7 @@ function renderNote(){
 function renderTable(){
   const tb = document.getElementById('tbody');
   const last = rows.slice(-12).reverse();
-  tb.innerHTML = last.length ? last.map(r => `<tr><td>${fmtTime(r.t,true)}:${String(r.t.getSeconds()).padStart(2,'0')}</td><td>${fmt(r.U,3)}</td><td>${r.R===null?'—':fmt(r.R/1000,1)}</td><td>${fmt(r.phi,1)}</td><td>${fmt(r.T,1)}</td><td>${fmt(r.cap,2)}</td></tr>`).join('')
+  tb.innerHTML = last.length ? last.map(r => `<tr><td>${fmtTime(r.t,true)}:${String(r.t.getSeconds()).padStart(2,'0')}</td><td>${fmt(r.U,3)}</td><td>${r.R===null?'—':fmt(r.R/1000,1)}</td><td>${fmt(r.phi,1)}</td><td>${fmt(r.T,1)}</td><td>${fmt(r.cap,3)}</td></tr>`).join('')
     : `<tr><td colspan="6">${T('noData')}</td></tr>`;
 }
 function render(){
